@@ -1,0 +1,11 @@
+.depth-deck{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(185px,100%),1fr));gap:16px;margin:0 0 24px;padding:0}
+.prism{--tone:#c3acff;--side:#4d3d70;--light:18%;position:relative;isolation:isolate;min-height:126px;box-sizing:border-box;padding:22px 82px 22px 20px;border-radius:18px;border:1px solid color-mix(in srgb,var(--tone) 35%,#242433);background:radial-gradient(ellipse at var(--light) 0%,color-mix(in srgb,var(--tone) 17%,transparent),transparent 72%),linear-gradient(125deg,#242332,#1d1c29);box-shadow:inset 0 1px 0 #ffffff1c,0 3px 0 var(--side),0 12px 24px #09061555;transform:perspective(740px) rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform .18s ease-out,box-shadow .18s}
+.prism.jade{--tone:#91f5d2;--side:#2e574e}.prism.amber{--tone:#ffcf92;--side:#5c4b3a}
+.prism dt{font-size:12px;color:#d2cbde;line-height:1.4}.prism dd{font-size:clamp(18px,2vw,27px);font-weight:650;margin:9px 0 0;letter-spacing:-.035em;line-height:1.15;overflow-wrap:anywhere}
+.prism-solid{position:absolute;width:46px;height:56px;right:17px;top:50%;margin-top:-26px;pointer-events:none;filter:drop-shadow(0 9px 5px #09061577);animation:solid-arrive .6s ease-out both}
+.prism:nth-child(2) .prism-solid{animation-delay:.07s}.prism:nth-child(3) .prism-solid{animation-delay:.14s}.prism-solid i{position:absolute;left:5px;top:25px;width:33px;height:33px;border-radius:7px;border:1px solid var(--tone);background:linear-gradient(135deg,var(--tone),var(--side));transform:rotateX(55deg) rotateZ(-40deg);box-shadow:-2px 3px var(--side);transition:translate .25s ease-out}
+.prism-solid i:nth-child(2){top:16px}.prism-solid i:nth-child(3){top:7px}
+@media(hover:hover){.prism:hover{box-shadow:inset 0 1px 0 #ffffff33,0 4px 0 var(--side),0 18px 32px #07041266}.prism:hover .prism-solid i:last-child{translate:0 -5px}}
+@keyframes solid-arrive{from{opacity:0;transform:translateY(9px) rotate(-9deg)}to{opacity:1;transform:none}}
+@media(max-width:600px){.depth-deck{gap:10px}.prism{min-height:82px;padding:14px 80px 14px 18px}.prism dd{margin-top:3px}}
+@media(prefers-reduced-motion:reduce){.prism,.prism-solid,.prism-solid i{animation:none!important;transition:none!important}.prism{transform:none}.prism:hover .prism-solid i{translate:none}}

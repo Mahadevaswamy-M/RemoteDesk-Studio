@@ -1,0 +1,11 @@
+# Flutter / Dart generated files
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+.pub-cache/
+build/
+.flutter-plugins-dependencies
+android/.gradle/
+android/local.properties
+.DS_Store

@@ -1,0 +1,3 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const {validAction:v}=require('./validation');
+test('accept typed, scrolling and touch controls',()=>{for(const a of [{type:'move',x:0,y:1},{type:'down',button:'left',x:.2,y:.5},{type:'up',button:'left',x:.2,y:.5},{type:'click',button:'double',x:.5,y:.5},{type:'release'},{type:'text',text:'Hello 123'},{type:'scroll',amount:-3},{type:'key',key:'enter'}])assert.ok(v(a));});
+test('reject malformed actions and unsupported shortcuts',()=>{for(const a of [null,{type:'move',x:NaN,y:0},{type:'click',button:'left',x:1.1,y:0},{type:'down',button:'right',x:0,y:0},{type:'key',key:'win'},{type:'text',text:'a\nb'},{type:'text',text:'a'.repeat(201)},{type:'scroll',amount:20}])assert.equal(v(a),null);});

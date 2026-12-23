@@ -1,0 +1,68 @@
+import React,{useState,useRef,useEffect} from 'react';
+import {createRoot} from 'react-dom/client';
+import './style.css';
+import LiveViewers from './LiveViewers';
+import {DepthCards, HostReadiness} from './DepthCards';
+import HostPair from './HostPair';
+
+function App(){
+ const isHost=["localhost","127.0.0.1"].includes(location.hostname);
+ const [showPair,setShowPair]=useState(false);
+ const [token,setToken]=useState(''),[pair,setPair]=useState(''),[name,setName]=useState('Website viewer'),[sessionId,setSessionId]=useState('');
+ const [status,setStatus]=useState({}),[rows,setRows]=useState([]),[devices,setDevices]=useState([]),[tab,setTab]=useState('workspace');
+ const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[text,setText]=useState(''),[clickMode,setClickMode]=useState('left'),[fps,setFps]=useState(0);
+ const canvas=useRef(null),socket=useRef(null),state=useRef({}),pointers=useRef(new Map()),gesture=useRef(null),lastMove=useRef(0),count=useRef(0),lastFrame=useRef(0);
+ state.current={status,sessionId,clickMode};
+ const controls=status.controllerId===sessionId&&!!sessionId&&status.online;
+ function send(m){if(socket.current?.readyState===WebSocket.OPEN)socket.current.send(JSON.stringify(m));}
+ function action(a){const s=state.current;if(s.status.controllerId!==s.sessionId||!s.sessionId)return;if(Date.now()-lastFrame.current>3000){setMessage('Wait for a fresh frame.');return;}send({type:'action',action:a});}
+ async function api(path,body){const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token},...(body===undefined?{}:{body:JSON.stringify(body)}),signal:AbortSignal.timeout(6000)});if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Request failed');}return r.status===204?null:r.json();}
+ async function pairBrowser(e){e.preventDefault();setBusy(true);try{const r=await fetch('/api/pair',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair.trim().toUpperCase(),name,client:'web'}),signal:AbortSignal.timeout(6000)});const d=await r.json();if(!r.ok)throw Error(d.error);setSessionId(d.sessionId);setToken(d.token);setMessage('Connecting stream...');setPair('');}catch(e){setMessage(e.message);}finally{setBusy(false);}}
+ async function disconnect(){try{await api('disconnect',{});}catch{}socket.current?.close();setToken('');setSessionId('');setStatus({});setRows([]);setDevices([]);}
+ useEffect(()=>{
+  if(!token)return;let disposed=false;let historyBusy=false;
+  const ws=new WebSocket(`${location.protocol==='https:'?'wss':'ws'}://${location.host}/stream`);socket.current=ws;ws.binaryType='arraybuffer';
+  ws.onopen=()=>ws.send(JSON.stringify({type:'auth',role:'viewer',token}));
+  ws.onmessage=async event=>{
+   if(typeof event.data==='string'){
+    const m=JSON.parse(event.data);
+    if(m.type==='status'||m.type==='ready'){setStatus(m);if(m.type==='ready')setMessage('Connected. Take control to send input.');}
+    if(m.type==='error'||m.type==='result')setMessage(m.message);
+    if(m.type==='ended'){setMessage(m.reason);setToken('');setSessionId('');}
+    return;
+   }
+   try{
+    const bitmap=await createImageBitmap(new Blob([event.data],{type:'image/jpeg'}));
+    if(!disposed){const c=canvas.current;if(c){if(c.width!==bitmap.width)c.width=bitmap.width;if(c.height!==bitmap.height)c.height=bitmap.height;c.getContext('2d').drawImage(bitmap,0,0);}count.current++;lastFrame.current=Date.now();}
+    bitmap.close();
+   }catch{if(!disposed)setMessage('Could not decode a frame.');}
+   finally{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'ack'}));}
+  };
+  ws.onclose=()=>{if(!disposed){setMessage('Connection ended. Pair again.');setToken('');setSessionId('');setStatus({});}};
+  ws.onerror=()=>setMessage('Stream connection failed. Check laptop IP, network and server.');
+  async function history(){if(historyBusy)return;historyBusy=true;try{const [a,b]=await Promise.all([api('sessions'),api('devices')]);if(!disposed){setRows(a);setDevices(b);}}catch(e){if(!disposed)setMessage(e.message);}finally{historyBusy=false;}}
+  history();const historyTimer=setInterval(history,4000),ping=setInterval(()=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({type:'ping'}));},5000),meter=setInterval(()=>{setFps(count.current);count.current=0;},1000);
+  const release=()=>{send({type:'action',action:{type:'release'}});pointers.current.clear();gesture.current=null;};
+  window.addEventListener('blur',release);
+  return()=>{disposed=true;clearInterval(historyTimer);clearInterval(ping);clearInterval(meter);window.removeEventListener('blur',release);ws.close();lastFrame.current=0;};
+ },[token]);
+ function position(e){const r=e.currentTarget.getBoundingClientRect();return {x:Math.min(1,Math.max(0,(e.clientX-r.left)/r.width)),y:Math.min(1,Math.max(0,(e.clientY-r.top)/r.height))};}
+ function down(e){if(!controls)return;e.preventDefault();e.currentTarget.focus();e.currentTarget.setPointerCapture(e.pointerId);const p=position(e);pointers.current.set(e.pointerId,{...p,cy:e.clientY});if(pointers.current.size===1){gesture.current={at:Date.now(),start:p,last:p,moved:false,multi:false,cy:e.clientY};if(clickMode==='drag')action({type:'down',button:'left',...p});}else if(gesture.current){gesture.current.multi=true;gesture.current.cy=[...pointers.current.values()].reduce((n,p)=>n+p.cy,0)/pointers.current.size;action({type:'release'});}}
+ function move(e){const p=position(e);const g=gesture.current;if(!controls)return;if(!pointers.current.has(e.pointerId)){if(e.pointerType==='mouse'&&Date.now()-lastMove.current>40){lastMove.current=Date.now();action({type:'move',...p});}return;}pointers.current.set(e.pointerId,{...p,cy:e.clientY});if(!g)return;g.last=p;if(Math.hypot(p.x-g.start.x,p.y-g.start.y)>.01)g.moved=true;if(pointers.current.size>=2){const cy=[...pointers.current.values()].reduce((n,p)=>n+p.cy,0)/pointers.current.size;const delta=cy-g.cy;if(Math.abs(delta)>14){action({type:'scroll',amount:delta>0?2:-2});g.cy=cy;}return;}if(clickMode==='drag'&&!g.multi&&Date.now()-lastMove.current>40){lastMove.current=Date.now();action({type:'move',...p});}}
+ function up(e){const p=position(e),g=gesture.current;pointers.current.delete(e.pointerId);if(!g)return;if(clickMode==='drag')action({type:'up',button:'left',...p});else if(!g.multi&&!g.moved)action({type:'click',button:Date.now()-g.at>550?'right':clickMode,...p});if(!pointers.current.size)gesture.current=null;}
+ function key(e){if(!controls)return;const map={Enter:'enter',Backspace:'backspace',Tab:'tab',Escape:'esc',ArrowUp:'up',ArrowDown:'down',ArrowLeft:'left',ArrowRight:'right',Delete:'delete',Home:'home',End:'end',PageUp:'pageup',PageDown:'pagedown'};if(e.ctrlKey||e.metaKey||e.altKey)return;if(map[e.key]){e.preventDefault();action({type:'key',key:map[e.key]});}else if(/^[\x20-\x7e]$/.test(e.key)){e.preventDefault();action({type:'text',text:e.key});}}
+ const date=v=>v?new Date(v).toLocaleString():'No recorded end';
+ const pages=isHost?['workspace','viewers','sessions','devices']:['workspace','sessions','devices'];
+ const labels={workspace:'Desktop',viewers:'Viewers',sessions:'Sessions',devices:'Devices'};
+ const active=token||tab==='viewers'?tab:'workspace';
+ return <div className="shell"><aside><div className="brand"><img src="/brand.png" width="42" height="42" alt=""/>RemoteDesk</div><p className="side-label">WORKSPACE</p>
+ <nav className="studio-nav" aria-label="Workspace" style={{'--index':Math.max(0,pages.indexOf(active)),'--count':pages.length}}>
+ <span className="nav-glider" aria-hidden="true"/>{pages.map(t=><button key={t} aria-current={active===t?'page':undefined} disabled={!token && ['sessions','devices'].includes(t)} className={active===t?'nav active':'nav'} onClick={()=>setTab(t)}>{labels[t]}</button>)}</nav></aside><main><header><div><div className="eyebrow">{isHost?'HOST CONSOLE':'VIEWER CONSOLE'}</div><h1>{active==='viewers'?'Live viewers':token?(tab==='workspace'?'Live desktop':labels[tab]):'Connect a device'}</h1></div>{token&&<div className="header-actions">{isHost&&<button className="outline" onClick={()=>setShowPair(!showPair)}>{showPair?'Hide QR':'Pair a phone'}</button>}<button className="outline" onClick={disconnect}>Disconnect</button></div>}</header>
+ {!token && active==='workspace' && <HostReadiness/>}
+ {token && active==='sessions' && <DepthCards items={[[ 'Recent sessions',rows.length],['Android sessions',rows.filter(r=>r.client==='android').length],['Browser sessions',rows.filter(r=>r.client==='web').length]]}/>}
+ {token&&isHost&&showPair&&<div className="inline-qr"><HostPair/></div>}
+ {active==='viewers'&&isHost?<LiveViewers/>:!token?<section className="pair-layout">{isHost && <HostPair/>}<form className="pair-card" onSubmit={pairBrowser}><h2>Pair this browser</h2><label htmlFor="viewer">Viewer name</label><input id="viewer" value={name} maxLength={60} onChange={e=>setName(e.target.value)}/><label htmlFor="pair">Server pairing token</label><input id="pair" type="password" value={pair} onChange={e=>setPair(e.target.value)} autoComplete="off" required/><button className="primary" disabled={busy}>{busy?'Connecting...':'Connect'}</button><p role="status" className="notice">{message}</p><small>Use only a trusted LAN. HTTP and WebSocket traffic are not encrypted.</small></form></section>:<><div className="stats"><article><label>DEVICE</label><strong>{status.device}</strong><span>{status.mode} · {status.battery==null?"Battery unavailable":status.battery+"%"} {status.plugged===true?"· Plugged in":""}</span></article><article><label>RECEIVED STREAM</label><strong>{fps} FPS</strong><span>Target {status.targetFps} · {status.profile}</span></article><article><label>SHARED DATABASE</label><strong className="storage">{status.database}</strong><span>App + website</span></article><article><label>CONTROLLER</label><strong>{status.controllerName||'None'}</strong><span>{status.activeSessions} paired viewers</span></article></div>
+ {tab==='workspace'?<div className="workspace"><section className="screen-panel"><div className="section-head"><h2>Live primary screen</h2><span>Long press: right click · two fingers: scroll</span></div><div className="screen-area"><canvas ref={node=>{canvas.current=node;if(node)node.onwheel=e=>{const s=state.current;if(s.status.controllerId===s.sessionId&&s.sessionId){e.preventDefault();action({type:"scroll",amount:e.deltaY>0?-2:2});}};}} width="1024" height="576" tabIndex={0} aria-label="Remote desktop. Take control, then click or type." onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={()=>{action({type:'release'});pointers.current.clear();gesture.current=null;}} onContextMenu={e=>e.preventDefault()} onKeyDown={key}/></div><div className="screen-footer">Click the canvas to use your physical keyboard.<span>{controls?'You have control':'View only'}</span></div></section><section className="controls"><h2>Input controls</h2><button className="primary" onClick={()=>send({type:controls?'release':'claim'})}>{controls?'Release control':'Take control'}</button><label>STREAM PROFILE</label><select value={status.qualityMode||status.profile||'balanced'} disabled={!controls} onChange={e=>send({type:'profile',value:e.target.value})}><option value="auto">Auto · adaptive</option><option value="economy">Economy · target 8 FPS</option><option value="balanced">Balanced · target 12 FPS</option><option value="smooth">Smooth · target 20 FPS</option></select><label>TOUCH / MOUSE MODE</label><div className="click-modes">{['left','right','double','drag'].map(m=><button key={m} className={m===clickMode?'selected':''} onClick={()=>setClickMode(m)}>{m}</button>)}</div><div className="button-grid"><button disabled={!controls} onClick={()=>action({type:'scroll',amount:3})}>Scroll ↑</button><button disabled={!controls} onClick={()=>action({type:'scroll',amount:-3})}>Scroll ↓</button></div><label>KEYBOARD</label><details><summary>Special keys</summary><div className="keys">{['enter','backspace','tab','esc','up','down','left','right'].map(k=><button key={k} disabled={!controls} onClick={()=>action({type:'key',key:k})}>{k}</button>)}</div></details><form onSubmit={e=>{e.preventDefault();if(/^[\x20-\x7e]{1,200}$/.test(text))action({type:'text',text});else setMessage('Use 1–200 printable English characters.');}}><label>SEND TEXT</label><input value={text} maxLength={200} onChange={e=>setText(e.target.value)} placeholder="Text to send to the laptop"/><button className="primary" disabled={!controls}>Send text</button></form><p className="notice" aria-live="polite">{message}</p></section></div>:tab==='sessions'?<section key={tab} className="history"><div className="section-head"><h2>Shared session history</h2><span>Android and website</span></div><div className="table-wrap"><table><thead><tr><th>Viewer</th><th>Client</th><th>Device</th><th>Start</th><th>End</th><th>Reason</th></tr></thead><tbody>{rows.map(r=><tr key={r._id}><td>{r.name}</td><td>{r.client}</td><td>{r.device}</td><td>{date(r.startedAt)}</td><td>{date(r.endedAt)}</td><td>{r.reason||'—'}</td></tr>)}</tbody></table></div></section>:<section key={tab} className="history"><div className="section-head"><h2>Shared devices</h2></div><div className="table-wrap"><table><thead><tr><th>Name</th><th>Mode</th><th>Profile</th><th>Last seen</th></tr></thead><tbody>{devices.map(d=><tr key={d._id}><td>{d.name}</td><td>{d.mode}</td><td>{d.profile}</td><td>{date(d.lastSeen)}</td></tr>)}</tbody></table></div></section>}
+ </>}<footer>Stop the desktop agent to revoke all viewers. Screens and typed text are not saved.</footer></main></div>;
+}
+createRoot(document.getElementById('root')).render(<App/>);
