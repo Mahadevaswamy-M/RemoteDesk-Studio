@@ -1,0 +1,23 @@
+# Environment and runtime secrets
+.env
+.env.*
+!.env.example
+server/.runtime.json
+server/.device-id
+
+# Dependencies and generated output
+**/node_modules/
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+**/.dart_tool/
+**/build/
+**/.gradle/
+**/local.properties
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
